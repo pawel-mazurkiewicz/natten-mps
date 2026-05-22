@@ -50,6 +50,34 @@ def install(force: bool = False) -> bool:
 
     _natten.na2d = _na2d_dispatch
     _natten._original_na2d = _orig_na2d  # type: ignore[attr-defined]
+
+    # If anything imported `from natten import na2d` before our shim ran,
+    # it holds a stale reference to the original function.  Walk
+    # sys.modules and swap any module-local `na2d` binding identical (by
+    # object identity) to the original we just replaced.  This is the
+    # same trick used by the rental capture wrapper — proven necessary
+    # for NAF's `from natten import na2d` import pattern.
+    import sys as _sys
+    _patched_local = []
+    for _modname, _mod in list(_sys.modules.items()):
+        if _mod is None or _mod is _natten:
+            continue
+        try:
+            _local = getattr(_mod, "na2d", None)
+        except Exception:
+            continue
+        if _local is _orig_na2d:
+            try:
+                setattr(_mod, "na2d", _na2d_dispatch)
+                _patched_local.append(_modname)
+            except Exception:
+                pass
+    if _patched_local:
+        # Visible-but-not-noisy: print once per process so it's clear
+        # the dispatch ALSO covers the local binding.
+        print(f"[natten-mps] dispatch shim installed "
+              f"(natten.na2d + local: {_patched_local})", flush=True)
+
     _PATCHED = True
     return True
 
