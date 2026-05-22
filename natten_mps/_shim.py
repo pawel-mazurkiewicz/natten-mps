@@ -78,8 +78,32 @@ def install(force: bool = False) -> bool:
         print(f"[natten-mps] dispatch shim installed "
               f"(natten.na2d + local: {_patched_local})", flush=True)
 
+    # Print a final summary if VERBOSE.  When the wrapper never fires
+    # AND the caller is in verbose mode, scream loudly — silent installs
+    # hide bugs.  Under normal use we stay quiet so test runs that use
+    # torch.ops.natten_mps.* directly (no natten.na2d call) don't get a
+    # misleading WARN.
+    import atexit as _atexit
+    def _final_count():
+        n = _NA2D_MPS_CALL_COUNT[0]
+        verbose = os.environ.get("NATTEN_MPS_VERBOSE", "").strip() == "1"
+        if n > 0:
+            print(f"[natten-mps] dispatched {n} call(s) total.", flush=True)
+        elif verbose:
+            print("[natten-mps] !!! WARN: shim was installed but the MPS "
+                  "dispatch wrapper NEVER FIRED.  Either no MPS tensors "
+                  "reached natten, or NAF/caller bypassed the patched "
+                  "binding (e.g. lazy-imported natten via a path we "
+                  "didn't rebind).", flush=True)
+    _atexit.register(_final_count)
+
     _PATCHED = True
     return True
+
+
+# Per-process call counter for diagnostic.  Bumped on every MPS dispatch.
+# Printed at process exit if NATTEN_MPS_VERBOSE=1.
+_NA2D_MPS_CALL_COUNT = [0]
 
 
 def _na2d_mps_impl(query, key, value, kernel_size, *args, **kwargs):
@@ -91,6 +115,14 @@ def _na2d_mps_impl(query, key, value, kernel_size, *args, **kwargs):
     """
     from . import _ops  # noqa: F401  ensures ops are registered
     from einops import rearrange
+
+    _NA2D_MPS_CALL_COUNT[0] += 1
+    if os.environ.get("NATTEN_MPS_VERBOSE", "").strip() == "1":
+        print(f"[natten-mps] dispatch #{_NA2D_MPS_CALL_COUNT[0]}: "
+              f"q={tuple(query.shape)} ks={kernel_size} "
+              f"dil={kwargs.get('dilation', 1)} "
+              f"dtype={query.dtype} dev={query.device}",
+              flush=True)
 
     # Resolve scale (modern na2d default is head_dim ** -0.5)
     scale = kwargs.get("scale")

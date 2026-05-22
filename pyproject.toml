@@ -24,10 +24,20 @@ classifiers = [
 ]
 dependencies = [
     "torch>=2.5",
+    "einops",
 ]
 
 [project.optional-dependencies]
 test = ["pytest>=7", "natten>=0.21"]
+
+[tool.pytest.ini_options]
+minversion = "7.0"
+testpaths = ["tests"]
+filterwarnings = [
+    # natten 0.21 emits a UserWarning about the fused na2d default backend
+    # on import; harmless for our test paths.
+    "ignore::UserWarning",
+]
 
 [project.urls]
 Homepage = "https://github.com/pixal3d/natten-mps"
